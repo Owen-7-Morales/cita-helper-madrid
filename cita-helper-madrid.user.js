@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cita Extranjeria Helper
 // @namespace    daoyeet.cita
-// @version      0.43.8
+// @version      0.43.9
 // @description  Adaptación personal para Madrid, toma de huellas TIE, con ruta Cl@ve y seguimiento limitado.
 // @match        https://icp.administracionelectronica.gob.es/*
 // @updateURL    https://raw.githubusercontent.com/Owen-7-Morales/cita-helper-madrid/main/cita-helper-madrid.user.js
@@ -21,7 +21,7 @@
   // Los documentos incrustados comparten sessionStorage con la pestaña principal.
   // Nunca pueden iniciar, detener o modificar el seguimiento.
   if(window.top !== window.self || document.getElementById('cita0431')) return;
-  const INTERVAL = 60 * 60 * 1000;
+  const INTERVAL = 30 * 60 * 1000;
   const ACTION_DELAY = 1200;
   const SESSION_MAX = 8 * 60 * 60 * 1000;
   const KEY = 'citaMadrid0431Session';
@@ -133,7 +133,7 @@
     } catch { return true; }
   };
   const notify = msg => {
-    try { GM_notification({title:'Cita Helper Madrid · 0.43.8',text:msg,timeout:15000}); } catch {}
+    try { GM_notification({title:'Cita Helper Madrid · 0.43.9',text:msg,timeout:15000}); } catch {}
   };
   const tone = () => {
     try {
@@ -148,7 +148,7 @@
   const panel = document.createElement('section');
   panel.id = 'cita0431';
   Object.assign(panel.style,{position:'fixed',right:'14px',bottom:'14px',zIndex:'2147483647',width:'310px',maxWidth:'calc(100vw - 28px)',background:'#142336',color:'#fff',padding:'15px',borderRadius:'12px',boxShadow:'0 4px 20px #0006',font:'14px/1.45 Arial,sans-serif',textAlign:'left'});
-  const header = document.createElement('strong'); header.textContent = 'Cita Helper Madrid · 0.43.8'; panel.append(header);
+  const header = document.createElement('strong'); header.textContent = 'Cita Helper Madrid · 0.43.9'; panel.append(header);
   const sub = document.createElement('div'); sub.textContent = 'Toma de huellas TIE · Cl@ve · Cualquier oficina'; sub.style.cssText = 'font-size:12px;color:#c5d5e6;margin:5px 0'; panel.append(sub);
   const status = document.createElement('div'); status.style.cssText='padding:10px;background:#233951;border-radius:6px;margin:9px 0;white-space:pre-line'; panel.append(status);
   const makeButton = (title,fn) => {
@@ -165,7 +165,7 @@
   });
   const halt = makeButton('Detener',() => stop('Detenido por el usuario.'));
   const tst = makeButton('Probar notificación',() => { tone(); notify('Alerta de prueba. No significa que exista una cita.'); });
-  const note = document.createElement('small'); note.textContent='Intervalo: al menos 60 min entre consultas. Mantén esta pestaña abierta y el equipo despierto. No confirma reservas.'; note.style.cssText='display:block;color:#b9c9d8;margin-top:8px;font-size:11px'; panel.append(note);
+  const note = document.createElement('small'); note.textContent='Intervalo: al menos 30 min entre consultas. Mantén esta pestaña abierta y el equipo despierto. No confirma reservas.'; note.style.cssText='display:block;color:#b9c9d8;margin-top:8px;font-size:11px'; panel.append(note);
   document.body.append(panel);
   const update = message => {
     status.textContent = message + (s.active ? '\nConsultas realizadas: '+s.done+'/'+s.max : '');
@@ -210,7 +210,7 @@
     if(!startRoutes.includes(stage) && !['acinfo','acentrada'].includes(stage) && !madridProcedurePage()) return update('Abre el inicio de cita previa o la página de datos Cl@ve antes de iniciar.');
     const g=shared();
     if(g.owner && g.until>now()) return update('Ya existe una sesión activa. No se abrirá otra.');
-    if(g.last && now()-g.last<INTERVAL) return update('Aún no ha pasado una hora desde la última solicitud automática.');
+    if(g.last && now()-g.last<INTERVAL) return update('Aún no han pasado 30 minutos desde la última solicitud automática.');
     s={generation,active:true,phase:'cycle',paused:false,done:0,max,started:now(),owner:crypto.randomUUID(),steps:0,madrid:hasMadridQuery() || madridProcedurePage()};
     setShared({...g,owner:s.owner,until:now()+SESSION_MAX}); save(); run();
   }
@@ -220,7 +220,7 @@
     const g=shared();
     if(g.owner && g.until>now()) return update('Ya existe una sesión activa. No se abrirá otra.');
     const due=Math.max(Number(s.next)||0,(g.last || 0)+INTERVAL);
-    if(due>now() && !knownStart()) return update('Aún no ha pasado una hora. Vuelve al inicio del portal para esperar.');
+    if(due>now() && !knownStart()) return update('Aún no han pasado 30 minutos. Vuelve al inicio del portal para esperar.');
     s.active=true; s.paused=false; s.owner=crypto.randomUUID(); s.started=now(); s.steps=0;
     s.phase=due>now()?'wait':'cycle'; s.next=Math.max(due,now());
     setShared({...g,owner:s.owner,until:now()+SESSION_MAX}); save(); run();
@@ -312,7 +312,7 @@
       // el intento ANTES de pulsar Aceptar, incluso si hay navegación inmediata.
       const g=shared();
       if(s.awaitingResult || (g.last && now()-g.last<INTERVAL)) {
-        stop('No se enviará otra consulta mientras haya una pendiente o no haya pasado una hora.'); return false;
+        stop('No se enviará otra consulta mientras haya una pendiente o no hayan pasado 30 minutos.'); return false;
       }
       setShared({...g,last:now()});
       s.awaitingResult=true; s.requestPhase='applicant'; save();
