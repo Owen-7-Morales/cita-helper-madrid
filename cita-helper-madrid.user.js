@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cita Extranjeria Helper
 // @namespace    daoyeet.cita
-// @version      0.43.7
+// @version      0.43.8
 // @description  Adaptación personal para Madrid, toma de huellas TIE, con ruta Cl@ve y seguimiento limitado.
 // @match        https://icp.administracionelectronica.gob.es/*
 // @updateURL    https://raw.githubusercontent.com/Owen-7-Morales/cita-helper-madrid/main/cita-helper-madrid.user.js
@@ -36,7 +36,7 @@
   const setShared = value => GM_setValue(GLOBAL, value);
   let s = read();
   const generation=crypto.randomUUID();
-  let leaving=false;
+  let leaving=false, copied=false;
   s.generation=generation;
   sessionStorage.setItem(KEY,JSON.stringify(s));
   let timer, countdown, watchdog, domTimer, domRetries=0, navigating = false;
@@ -61,9 +61,10 @@
   const pages = ['index.html','index','acopcdirect','acinfo','acentrada','acvalidarentrada','accitar','acofertarcita','acverformulario','salirinicio','infogenerica','citar','selectsede'];
   const stage = parts.length === 2 && routes.includes(parts[0]) && pages.includes(parts[1]) ? parts[1] : '';
   let text = norm(document.body.innerText);
-  const visible = el => !!el && el.isConnected && !el.disabled &&
+  const rendered = el => !!el && el.isConnected &&
     el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' &&
     !el.closest('[hidden],[aria-hidden="true"]');
+  const visible = el => rendered(el) && !el.disabled;
   const get = id => document.getElementById(id);
   const all = selector => [...document.querySelectorAll(selector)].filter(visible);
   const label = el => norm(el.value || el.innerText || el.textContent || el.getAttribute('aria-label'));
@@ -132,7 +133,7 @@
     } catch { return true; }
   };
   const notify = msg => {
-    try { GM_notification({title:'Cita Helper Madrid · 0.43.7',text:msg,timeout:15000}); } catch {}
+    try { GM_notification({title:'Cita Helper Madrid · 0.43.8',text:msg,timeout:15000}); } catch {}
   };
   const tone = () => {
     try {
@@ -147,7 +148,7 @@
   const panel = document.createElement('section');
   panel.id = 'cita0431';
   Object.assign(panel.style,{position:'fixed',right:'14px',bottom:'14px',zIndex:'2147483647',width:'310px',maxWidth:'calc(100vw - 28px)',background:'#142336',color:'#fff',padding:'15px',borderRadius:'12px',boxShadow:'0 4px 20px #0006',font:'14px/1.45 Arial,sans-serif',textAlign:'left'});
-  const header = document.createElement('strong'); header.textContent = 'Cita Helper Madrid · 0.43.7'; panel.append(header);
+  const header = document.createElement('strong'); header.textContent = 'Cita Helper Madrid · 0.43.8'; panel.append(header);
   const sub = document.createElement('div'); sub.textContent = 'Toma de huellas TIE · Cl@ve · Cualquier oficina'; sub.style.cssText = 'font-size:12px;color:#c5d5e6;margin:5px 0'; panel.append(sub);
   const status = document.createElement('div'); status.style.cssText='padding:10px;background:#233951;border-radius:6px;margin:9px 0;white-space:pre-line'; panel.append(status);
   const makeButton = (title,fn) => {
@@ -224,7 +225,7 @@
     s.phase=due>now()?'wait':'cycle'; s.next=Math.max(due,now());
     setShared({...g,owner:s.owner,until:now()+SESSION_MAX}); save(); run();
   }
-  function click(resolve,description,verify=()=>true) {
+  function click(resolve,description,verify=()=>true,beforeClick=()=>true) {
     if(navigating || !ensureCurrent()) return;
     if(s.steps>=12) return stop('Límite de pasos alcanzado sin obtener resultado.',true);
     navigating=true;
@@ -243,6 +244,7 @@
         update('Esperando que esté disponible el botón: '+description);
         timer=setTimeout(safe(act,description),750); return;
       }
+      if(!beforeClick()) return;
       s.steps++; save();
       el.click();
       watchdog=setTimeout(() => {
@@ -270,7 +272,7 @@
     const g=shared();
     s.done++; s.message='Sin citas disponibles.';
     setShared({...g,last:now()});
-    s.awaitingResult=false;
+    s.awaitingResult=false; delete s.requestPhase;
     save();
     if(s.done>=s.max) return stop('Seguimiento finalizado: '+s.done+' consultas sin citas.');
     // El portal ofrece una salida normal. Nunca repetir el POST ni recargar el resultado.
@@ -285,9 +287,10 @@
   function applicant() {
     const id=get('idPresentador'), name=get('desPresentador'), appId=get('txtIdCitado'), appName=get('txtDesCitado'), country=get('txtPaisNac'), nie=get('rdbTipoDocNie');
     const copy=get('btnCopiar');
-    if(!id?.value || !name?.value || !visible(appId) || !visible(appName) || !visible(country) || !visible(nie)) return stop('No se reconoce al titular autenticado. Completa Cl@ve manualmente.',true);
+    if(!id?.value || !name?.value || !rendered(appId) || !rendered(appName) || !rendered(country) || !rendered(nie)) return retryDOM('No se reconoce al titular autenticado. Completa Cl@ve manualmente.');
     if(!nie.checked || exactId(id.value)!==exactId(appId.value) || norm(name.value)!==norm(appName.value)) {
-      if(visible(copy) && !appId.value && !appName.value) {
+      if(!copied && visible(copy) && !appId.value && !appName.value) {
+        copied=true;
         copy.click(); // botón oficial para copiar los datos del titular identificado
       }
     }
@@ -304,6 +307,16 @@
       const i=get('idPresentador'), n=get('desPresentador'), ai=get('txtIdCitado'), an=get('txtDesCitado'), c=get('txtPaisNac');
       return !!i?.value && !!n?.value && !!get('rdbTipoDocNie')?.checked && exactId(i.value)===exactId(ai?.value) &&
         norm(n.value)===norm(an?.value) && s.country===norm(c?.selectedOptions[0]?.textContent);
+    },()=>{
+      // El formulario autenticado puede llevar directamente a acCitar. Registrar
+      // el intento ANTES de pulsar Aceptar, incluso si hay navegación inmediata.
+      const g=shared();
+      if(s.awaitingResult || (g.last && now()-g.last<INTERVAL)) {
+        stop('No se enviará otra consulta mientras haya una pendiente o no haya pasado una hora.'); return false;
+      }
+      setShared({...g,last:now()});
+      s.awaitingResult=true; s.requestPhase='applicant'; save();
+      return true;
     });
   }
   function run() {
@@ -361,13 +374,17 @@
     if(stage==='acvalidaentrada' || stage==='acvalidarentrada') {
       const ask=byLabel(/^solicitar cita$/);
       if(!ask) return stop('No se reconoce Solicitar cita. Continúa manualmente.',true);
-      const g=shared();
-      if(g.last && now()-g.last<INTERVAL) return stop('Ya hubo una petición automática en la última hora.');
-      setShared({...g,last:now()});
-      s.awaitingResult=true; save();
-      return click(()=>byLabel(/^solicitar cita$/),'Consultando citas');
+      if(!s.awaitingResult || s.requestPhase!=='applicant') return stop('No se reconoce una solicitud iniciada en esta sesión. Continúa manualmente.',true);
+      return click(()=>byLabel(/^solicitar cita$/),'Consultando citas',()=>s.awaitingResult && s.requestPhase==='applicant',()=>{
+        // Este paso opcional pertenece a la misma consulta ya iniciada; no
+        // crear una segunda consulta ni repetir el envío.
+        const g=shared();
+        setShared({...g,last:now()});
+        s.requestPhase='solicitar'; save();
+        return true;
+      });
     }
-    if(stage==='accitar' && s.awaitingResult && slotsRx.test(text) && visible(preferred('btnSalir',/^salir$/))) return result();
+    if(stage==='accitar' && s.awaitingResult && ['applicant','solicitar'].includes(s.requestPhase) && slotsRx.test(text) && visible(preferred('btnSalir',/^salir$/))) return result();
     if(['accitar','acofertarcita','acverformulario','citar'].includes(stage)) return stop('El portal muestra una pantalla de cita. Revísala: la disponibilidad aún no está confirmada.',true);
     return stop('Página no reconocida. No se harán acciones automáticas.',true);
   }
